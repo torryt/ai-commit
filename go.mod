@@ -1,3 +1,3 @@
-module copilot-commit
+module ai-commit
 
 go 1.26.1
