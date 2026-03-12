@@ -1,0 +1,58 @@
+version: 2
+
+project_name: ai-commit
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - main: .
+    binary: ai-commit
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+
+archives:
+  - format: tar.gz
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        format: zip
+
+checksum:
+  name_template: "checksums.txt"
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^ci:"
+
+brews:
+  - repository:
+      owner: torryt
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    homepage: "https://github.com/torryt/ai-commit"
+    description: "CLI tool that generates git commit messages using AI"
+    license: "MIT"
+    install: |
+      bin.install "ai-commit"
+    test: |
+      system "#{bin}/ai-commit", "--version"
+
+release:
+  github:
+    owner: torryt
+    name: ai-commit

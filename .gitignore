@@ -1,1 +1,16 @@
+# Binaries
 ai-commit
+*.exe
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# GoReleaser
+dist/

@@ -9,8 +9,11 @@ Guidelines for AI agents working on this codebase.
 ## Tech Stack
 
 - **Language**: Go 1.26.1
+- **Module**: `github.com/torryt/ai-commit`
 - **Dependencies**: None (Go standard library only)
 - **External tools**: `git`, `copilot` CLI and/or `claude` CLI
+- **Build**: [GoReleaser](https://goreleaser.com/) for cross-platform builds + Homebrew tap
+- **CI/CD**: GitHub Actions (CI on push/PR, release on published GitHub release)
 
 ## Code Conventions
 
@@ -52,11 +55,26 @@ Guidelines for AI agents working on this codebase.
 
 ```bash
 # Build
-go build -o ai-commit main.go
+go build -o ai-commit .
 
 # Run
 ./ai-commit -A
+
+# Install from source
+go install github.com/torryt/ai-commit@latest
 ```
+
+## Releasing
+
+Tags trigger releases via GoReleaser. The release workflow builds cross-platform binaries and publishes a Homebrew formula to `torryt/homebrew-tap`.
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+# Then create a GitHub release from the tag
+```
+
+The `version` variable in `main.go` is set at build time via `-ldflags "-X main.version=..."`.
 
 ## Testing
 

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -25,8 +26,23 @@ const (
 	colorReset  = "\033[0m"
 )
 
-// debug controls whether verbose debug output is printed.
-var debug bool
+// version is set at build time via -ldflags "-X main.version=..."
+// When installed via `go install`, it falls back to the module version.
+var version = "dev"
+
+// debugMode controls whether verbose debug output is printed.
+var debugMode bool
+
+// getVersion returns the build version, falling back to the module version.
+func getVersion() string {
+	if version != "dev" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return version
+}
 
 // userConfig represents the optional ~/.config/ai-commit/config.json file.
 type userConfig struct {
@@ -59,7 +75,7 @@ func loadConfig() userConfig {
 // resolveProvider determines which AI provider to use. Priority order:
 // 1. Explicit --provider flag (if non-empty)
 // 2. Config file ai_provider value
-// 3. Default: "copilot"
+// 3. Auto-detect: first available binary in PATH (copilot, then claude)
 func resolveProvider(flagValue string) string {
 	if flagValue != "" {
 		return flagValue
@@ -67,6 +83,12 @@ func resolveProvider(flagValue string) string {
 	cfg := loadConfig()
 	if cfg.AIProvider != "" {
 		return cfg.AIProvider
+	}
+	// Auto-detect based on available binaries.
+	for _, p := range []string{"copilot", "claude"} {
+		if _, err := exec.LookPath(p); err == nil {
+			return p
+		}
 	}
 	return "copilot"
 }
@@ -78,9 +100,15 @@ func main() {
 	modelFlag := flag.String("model", "", "AI model to use (default depends on provider)")
 	maxTurnsFlag := flag.Int("max-turns", 3, "Maximum number of agentic turns the AI model can take")
 	debugFlag := flag.Bool("debug", false, "Enable verbose debug output")
+	versionFlag := flag.Bool("version", false, "Print version and exit")
 	flag.Parse()
 
-	debug = *debugFlag
+	if *versionFlag {
+		fmt.Println("ai-commit " + getVersion())
+		os.Exit(0)
+	}
+
+	debugMode = *debugFlag
 
 	provider := resolveProvider(*providerFlag)
 	if provider != "copilot" && provider != "claude" {
@@ -99,7 +127,7 @@ func main() {
 	}
 
 	printDebug("ai-commit started")
-	printDebug("flags: all=%v, provider=%s, model=%s, max-turns=%d, debug=%v", *allFlag, provider, model, *maxTurnsFlag, debug)
+	printDebug("flags: all=%v, provider=%s, model=%s, max-turns=%d, debug=%v", *allFlag, provider, model, *maxTurnsFlag, debugMode)
 
 	// 1. Verify we're inside a git repository.
 	if err := exec.Command("git", "rev-parse", "--is-inside-work-tree").Run(); err != nil {
@@ -165,7 +193,7 @@ INSTRUCTIONS:
 	var out []byte
 	start := time.Now()
 
-	if debug {
+	if debugMode {
 		// In debug mode, capture stdout and stderr separately so we can
 		// show ALL copilot output (tool calls, reasoning, etc.) while
 		// still extracting the commit message from stdout.
@@ -323,7 +351,7 @@ func exitError(msg string) {
 
 // printDebug prints a debug message in gray when debug mode is enabled.
 func printDebug(format string, args ...any) {
-	if !debug {
+	if !debugMode {
 		return
 	}
 	msg := fmt.Sprintf(format, args...)

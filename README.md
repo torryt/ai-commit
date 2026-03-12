@@ -6,7 +6,6 @@ Supports [GitHub Copilot CLI](https://docs.github.com/en/copilot/using-github-co
 
 ## Prerequisites
 
-- [Go](https://go.dev/) 1.26.1+
 - At least one AI CLI tool installed and authenticated:
   - [GitHub Copilot CLI](https://docs.github.com/en/copilot/using-github-copilot/using-github-copilot-in-the-command-line) (`copilot` command) -- default
   - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude` command)
@@ -14,14 +13,24 @@ Supports [GitHub Copilot CLI](https://docs.github.com/en/copilot/using-github-co
 
 ## Installation
 
+### Homebrew
+
 ```bash
-go install
+brew install torryt/tap/ai-commit
 ```
 
-Or build manually:
+### Go
 
 ```bash
-go build -o ai-commit main.go
+go install github.com/torryt/ai-commit@latest
+```
+
+### From source
+
+```bash
+git clone https://github.com/torryt/ai-commit.git
+cd ai-commit
+go build -o ai-commit .
 ```
 
 Then place the resulting binary somewhere on your `PATH`.
@@ -41,6 +50,9 @@ ai-commit --provider claude
 
 # Use a specific AI model
 ai-commit --model claude-opus-4
+
+# Print version
+ai-commit --version
 ```
 
 ### Flags
@@ -52,6 +64,7 @@ ai-commit --model claude-opus-4
 | `--model` | AI model to use (default: `claude-haiku-4.5` for copilot, `haiku` for claude) |
 | `--max-turns` | Maximum number of agentic turns (default: `3`) |
 | `--debug` | Enable verbose debug output |
+| `--version` | Print version and exit |
 
 ### Configuration
 
@@ -87,11 +100,27 @@ The tool sends the list of changed files and diff statistics to an AI agent. The
 
 All agent permissions are deny-by-default -- only explicitly whitelisted read-only operations are allowed. For Copilot this uses `--allow-tool`; for Claude Code this uses `--allowedTools`.
 
+## Releasing
+
+Releases are automated via [GoReleaser](https://goreleaser.com/). To create a new release:
+
+1. Tag a version: `git tag v0.1.0`
+2. Push the tag: `git push origin v0.1.0`
+3. Create a GitHub release from the tag.
+
+The release workflow builds cross-platform binaries and publishes to the [Homebrew tap](https://github.com/torryt/homebrew-tap).
+
+**Required secrets:** `HOMEBREW_TAP_TOKEN` (a GitHub PAT with repo access to `torryt/homebrew-tap`).
+
 ## Project Structure
 
 ```
 ai-commit/
-├── main.go       # Entire application
-├── go.mod        # Go module (no external dependencies)
-└── .gitignore    # Excludes compiled binary
+├── main.go                          # Entire application
+├── go.mod                           # Go module (no external dependencies)
+├── .goreleaser.yml                  # GoReleaser config (cross-build + Homebrew)
+├── .github/workflows/
+│   ├── ci.yml                       # CI: vet + build on push/PR
+│   └── release.yml                  # Release: goreleaser on published release
+└── .gitignore
 ```
