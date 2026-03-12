@@ -3,10 +3,12 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -26,18 +28,78 @@ const (
 // debug controls whether verbose debug output is printed.
 var debug bool
 
+// userConfig represents the optional ~/.config/ai-commit/config.json file.
+type userConfig struct {
+	AIProvider string `json:"ai_provider,omitempty"`
+}
+
+// configPath returns the path to the config file (~/.config/ai-commit/config.json).
+func configPath() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "."
+	}
+	return filepath.Join(home, ".config", "ai-commit", "config.json")
+}
+
+// loadConfig reads ~/.config/ai-commit/config.json if it exists and returns the
+// parsed config. Returns an empty config when the file is missing or invalid.
+func loadConfig() userConfig {
+	data, err := os.ReadFile(configPath())
+	if err != nil {
+		return userConfig{}
+	}
+	var cfg userConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return userConfig{}
+	}
+	return cfg
+}
+
+// resolveProvider determines which AI provider to use. Priority order:
+// 1. Explicit --provider flag (if non-empty)
+// 2. Config file ai_provider value
+// 3. Default: "copilot"
+func resolveProvider(flagValue string) string {
+	if flagValue != "" {
+		return flagValue
+	}
+	cfg := loadConfig()
+	if cfg.AIProvider != "" {
+		return cfg.AIProvider
+	}
+	return "copilot"
+}
+
 func main() {
 	allFlag := flag.Bool("all", false, "Stage all changes before diffing")
 	flag.BoolVar(allFlag, "A", false, "Stage all changes before diffing (shorthand)")
-	modelFlag := flag.String("model", "claude-haiku-4.5", "AI model to use")
+	providerFlag := flag.String("provider", "", "AI provider to use: \"copilot\" or \"claude\" (default from config or \"copilot\")")
+	modelFlag := flag.String("model", "", "AI model to use (default depends on provider)")
 	maxTurnsFlag := flag.Int("max-turns", 3, "Maximum number of agentic turns the AI model can take")
 	debugFlag := flag.Bool("debug", false, "Enable verbose debug output")
 	flag.Parse()
 
 	debug = *debugFlag
 
+	provider := resolveProvider(*providerFlag)
+	if provider != "copilot" && provider != "claude" {
+		exitError("unsupported provider " + strconv.Quote(provider) + ". Supported: copilot, claude")
+	}
+
+	// Apply default model per provider when not explicitly set.
+	model := *modelFlag
+	if model == "" {
+		switch provider {
+		case "claude":
+			model = "haiku"
+		default:
+			model = "claude-haiku-4.5"
+		}
+	}
+
 	printDebug("ai-commit started")
-	printDebug("flags: all=%v, model=%s, max-turns=%d, debug=%v", *allFlag, *modelFlag, *maxTurnsFlag, debug)
+	printDebug("flags: all=%v, provider=%s, model=%s, max-turns=%d, debug=%v", *allFlag, provider, model, *maxTurnsFlag, debug)
 
 	// 1. Verify we're inside a git repository.
 	if err := exec.Command("git", "rev-parse", "--is-inside-work-tree").Run(); err != nil {
@@ -74,7 +136,7 @@ func main() {
 	// 4. Generate a commit message via AI (read-only agent).
 	//    We feed it only the file list + stat summary and let it fetch
 	//    whatever additional context it needs using its built-in tools.
-	printCyan("Generating commit message with AI...")
+	printCyan("Generating commit message with AI (" + provider + ")...")
 
 	prompt := `You are a commit-message generator. Your job is to produce a single,
 concise git commit message for the staged changes described below.
@@ -96,23 +158,9 @@ INSTRUCTIONS:
    Fix null pointer in user login flow
    </COMMIT_MSG>`
 
-	copilotArgs := []string{
-		"--model", *modelFlag,
-		"-p", prompt,
-		"-s",
-		"--autopilot",
-		"--max-autopilot-continues", strconv.Itoa(*maxTurnsFlag),
-		// Deny-by-default: only allow read-only tools.
-		"--allow-tool", "shell(git diff:*)",
-		"--allow-tool", "shell(git log:*)",
-		"--allow-tool", "shell(git show:*)",
-		"--allow-tool", "shell(git blame:*)",
-		"--allow-tool", "shell(git status)",
-	}
-	printDebug("copilot args: %v", copilotArgs)
+	cmd := buildAICommand(provider, model, *maxTurnsFlag, prompt)
+	printDebug("%s args: %v", provider, cmd.Args[1:])
 	printDebug("prompt length: %d bytes", len(prompt))
-
-	cmd := exec.Command("copilot", copilotArgs...)
 
 	var out []byte
 	start := time.Now()
@@ -125,15 +173,15 @@ INSTRUCTIONS:
 		cmd.Stdout = &stdoutBuf
 		cmd.Stderr = &stderrBuf
 
-		printDebug("running copilot command...")
+		printDebug("running %s command...", provider)
 		err = cmd.Run()
 		elapsed := time.Since(start)
 
 		if stderrBuf.Len() > 0 {
-			printDebug("copilot stderr (%d bytes):\n%s", stderrBuf.Len(), stderrBuf.String())
+			printDebug("%s stderr (%d bytes):\n%s", provider, stderrBuf.Len(), stderrBuf.String())
 		}
-		printDebug("copilot stdout (%d bytes):\n%s", stdoutBuf.Len(), stdoutBuf.String())
-		printDebug("copilot exited in %s", elapsed)
+		printDebug("%s stdout (%d bytes):\n%s", provider, stdoutBuf.Len(), stdoutBuf.String())
+		printDebug("%s exited in %s", provider, elapsed)
 
 		if err != nil {
 			exitError("Failed to generate commit message: " + err.Error() + "\nstderr: " + stderrBuf.String())
@@ -180,6 +228,41 @@ INSTRUCTIONS:
 	}
 
 	fmt.Printf("%sCommit successful!%s\n", colorGreen, colorReset)
+}
+
+// buildAICommand constructs the exec.Cmd for the chosen AI provider.
+// For "copilot" it uses GitHub Copilot CLI with --allow-tool restrictions.
+// For "claude" it uses Claude Code CLI with --allowedTools restrictions.
+func buildAICommand(provider, model string, maxTurns int, prompt string) *exec.Cmd {
+	switch provider {
+	case "claude":
+		args := []string{
+			"-p", prompt,
+			"--model", model,
+			"--max-turns", strconv.Itoa(maxTurns),
+			"--allowedTools", "Bash(git diff:*)",
+			"--allowedTools", "Bash(git log:*)",
+			"--allowedTools", "Bash(git show:*)",
+			"--allowedTools", "Bash(git blame:*)",
+			"--allowedTools", "Bash(git status)",
+			"--allowedTools", "Read",
+		}
+		return exec.Command("claude", args...)
+	default: // "copilot"
+		args := []string{
+			"--model", model,
+			"-p", prompt,
+			"-s",
+			"--autopilot",
+			"--max-autopilot-continues", strconv.Itoa(maxTurns),
+			"--allow-tool", "shell(git diff:*)",
+			"--allow-tool", "shell(git log:*)",
+			"--allow-tool", "shell(git show:*)",
+			"--allow-tool", "shell(git blame:*)",
+			"--allow-tool", "shell(git status)",
+		}
+		return exec.Command("copilot", args...)
+	}
 }
 
 // extractCommitMessage extracts the commit message from the AI's output.

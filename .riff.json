@@ -1,5 +1,5 @@
 {
-  "description": "Git commit message generator using Copilot CLI integration.",
+  "description": "CLI tool generates git commit messages using AI.",
   "created": "2026-03-12T14:06:11+01:00",
   "template": "go",
   "tags": []

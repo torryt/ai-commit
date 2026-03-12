@@ -4,13 +4,13 @@ Guidelines for AI agents working on this codebase.
 
 ## Project Overview
 
-**ai-commit** is a single-file Go CLI tool that generates git commit messages using GitHub Copilot. It has zero external dependencies (stdlib only) and lives entirely in `main.go`.
+**ai-commit** is a single-file Go CLI tool that generates git commit messages using AI. It supports GitHub Copilot and Claude Code as backends, configurable via CLI flag or config file. It has zero external dependencies (stdlib only) and lives entirely in `main.go`.
 
 ## Tech Stack
 
 - **Language**: Go 1.26.1
 - **Dependencies**: None (Go standard library only)
-- **External tools**: `git`, `copilot` CLI
+- **External tools**: `git`, `copilot` CLI and/or `claude` CLI
 
 ## Code Conventions
 
@@ -42,7 +42,9 @@ Guidelines for AI agents working on this codebase.
 
 ### Security
 
-- The Copilot agent must operate in read-only mode. Only explicitly whitelisted git commands are allowed via `--allow-tool`.
+- AI agents must operate in read-only mode. Only explicitly whitelisted git commands are allowed.
+  - Copilot: uses `--allow-tool` flags.
+  - Claude Code: uses `--allowedTools` flags.
 - Deny-by-default: never add broad permissions. Each allowed tool must be individually specified.
 - Never pass user input directly into shell commands. Always use `exec.Command` argument arrays.
 
@@ -67,9 +69,11 @@ There are currently no automated tests. When adding tests, use Go's standard `te
 1. Define the flag with `flag.Bool`, `flag.String`, etc. in `main()` before `flag.Parse()`.
 2. Use the flag value at the appropriate point in the workflow.
 
-### Modifying Copilot agent permissions
+### Modifying agent permissions
 
-1. Add or remove `--allow-tool` arguments in the `exec.Command("copilot", ...)` call in `main()`.
+1. Edit the relevant `case` in `buildAICommand()`.
+   - Copilot: add or remove `--allow-tool` arguments.
+   - Claude Code: add or remove `--allowedTools` arguments.
 2. Keep permissions read-only. Never allow write operations.
 
 ### Changing the prompt

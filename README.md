@@ -2,10 +2,14 @@
 
 A CLI tool that generates git commit messages using AI. It reads your staged changes, sends context to an AI agent with read-only repository access, and proposes a commit message for your approval.
 
+Supports [GitHub Copilot CLI](https://docs.github.com/en/copilot/using-github-copilot/using-github-copilot-in-the-command-line) and [Claude Code](https://docs.anthropic.com/en/docs/claude-code) as AI backends.
+
 ## Prerequisites
 
 - [Go](https://go.dev/) 1.26.1+
-- [GitHub Copilot CLI](https://docs.github.com/en/copilot/using-github-copilot/using-github-copilot-in-the-command-line) (`copilot` command) installed and authenticated (used as the AI backend)
+- At least one AI CLI tool installed and authenticated:
+  - [GitHub Copilot CLI](https://docs.github.com/en/copilot/using-github-copilot/using-github-copilot-in-the-command-line) (`copilot` command) -- default
+  - [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude` command)
 - `git`
 
 ## Installation
@@ -32,6 +36,9 @@ ai-commit
 ai-commit -A
 ai-commit --all
 
+# Use Claude Code instead of Copilot
+ai-commit --provider claude
+
 # Use a specific AI model
 ai-commit --model claude-opus-4
 ```
@@ -41,7 +48,30 @@ ai-commit --model claude-opus-4
 | Flag | Description |
 |------|-------------|
 | `-A`, `--all` | Stage all changes (`git add -A`) before generating the message |
-| `--model` | AI model to use (default: `claude-haiku-4.5`) |
+| `--provider` | AI provider: `copilot` or `claude` (default from config or `copilot`) |
+| `--model` | AI model to use (default: `claude-haiku-4.5` for copilot, `haiku` for claude) |
+| `--max-turns` | Maximum number of agentic turns (default: `3`) |
+| `--debug` | Enable verbose debug output |
+
+### Configuration
+
+You can set a default AI provider in `~/.config/ai-commit/config.json`:
+
+```json
+{
+  "ai_provider": "claude"
+}
+```
+
+| Field | Values | Description |
+|-------|--------|-------------|
+| `ai_provider` | `"copilot"`, `"claude"` | Default AI provider. Overridden by `--provider` flag. |
+
+Provider resolution order:
+
+1. `--provider` flag (if set)
+2. `ai_provider` from config file
+3. `"copilot"` (built-in default)
 
 ### Workflow
 
@@ -55,7 +85,7 @@ ai-commit --model claude-opus-4
 
 The tool sends the list of changed files and diff statistics to an AI agent. The agent has read-only access to a limited set of git commands (`git diff`, `git log`, `git show`, `git blame`, `git status`) so it can inspect the actual changes and commit history for additional context. It then produces a commit message wrapped in `<COMMIT_MSG>` markers, which the tool extracts and presents for confirmation.
 
-All agent permissions are deny-by-default -- only explicitly whitelisted read-only git operations are allowed.
+All agent permissions are deny-by-default -- only explicitly whitelisted read-only operations are allowed. For Copilot this uses `--allow-tool`; for Claude Code this uses `--allowedTools`.
 
 ## Project Structure
 
