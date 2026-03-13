@@ -1,3 +1,5 @@
+> Mostly useless. An agent SKILL is probably a better fit for this problem. But ey, it was fun to make!
+
 # ai-commit
 
 A CLI tool that generates git commit messages using AI. It reads your staged changes, sends context to an AI agent with read-only repository access, and proposes a commit message for your approval.
